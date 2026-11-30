@@ -19,7 +19,7 @@ Integrantes: Margel Pérez, Diego Alvarez, Alexis Gonzalez, Angelica Montenegro
 | `.github/workflows/recolectar.yml` | El "servidor": GitHub Actions corre la recolección cada 4 horas |
 | `scripts/comun.py` | Consulta a la API, clasificación por región y magnitud, manejo del CSV |
 | `scripts/historial.py` | Descarga inicial de 12 meses (se corre una sola vez) |
-| `scripts/recolectar.py` | Descarga las últimas 8 horas (lo corre Actions) |
+| `scripts/recolectar.py` | Descarga las últimas 48 horas (lo corre Actions) |
 | `data/sismos.csv` | La base de datos |
 | `analisis/` | Scripts de análisis estadístico |
 | `docs/` | Tablero web (GitHub Pages) |

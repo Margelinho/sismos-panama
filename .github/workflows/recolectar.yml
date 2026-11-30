@@ -4,6 +4,10 @@ on:
   schedule:
     - cron: '17 */4 * * *'   # cada 4 horas, en el minuto 17 (hora UTC)
   workflow_dispatch:          # botón "Run workflow" para correrlo a mano
+    inputs:
+      horas:
+        description: 'Horas hacia atrás a consultar (48 normal; más para rellenar huecos)'
+        default: '48'
 
 permissions:
   contents: write
@@ -22,7 +26,7 @@ jobs:
         run: pip install requests
 
       - name: Descargar sismos nuevos
-        run: python scripts/recolectar.py
+        run: python scripts/recolectar.py ${{ github.event.inputs.horas || '48' }}
 
       - name: Guardar cambios en el repositorio
         run: |

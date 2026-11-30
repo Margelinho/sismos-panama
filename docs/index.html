@@ -1,0 +1,408 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sismos en Panamá – Tablero probabilístico</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
+<style>
+  :root {
+    --bg: #f6f6f3; --card: #ffffff; --ink: #0b0b0b; --ink2: #52514e; --muted: #898781;
+    --line: #e1e0d9; --azul: #2a78d6; --naranja: #eb6834;
+    --verde: #1a7f4b; --amarillo: #b7791f; --rojo: #c53030;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "Segoe UI", Arial, sans-serif; background: var(--bg); color: var(--ink); }
+  header { background: #0f2747; color: #fff; padding: 22px 28px; }
+  header h1 { margin: 0 0 4px; font-size: 22px; }
+  header p { margin: 0; color: #c9d6ea; font-size: 13px; }
+  main { max-width: 1240px; margin: 0 auto; padding: 20px; display: grid; gap: 16px; }
+  .grid { display: grid; gap: 16px; }
+  .g4 { grid-template-columns: repeat(4, 1fr); }
+  .g2 { grid-template-columns: 1fr 1fr; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; }
+  .card h2 { margin: 0 0 2px; font-size: 15px; }
+  .card .sub { margin: 0 0 12px; color: var(--ink2); font-size: 12.5px; }
+  .kpi .label { color: var(--ink2); font-size: 12.5px; }
+  .kpi .value { font-size: 28px; font-weight: 700; margin-top: 4px; }
+  .kpi .note { color: var(--muted); font-size: 12px; margin-top: 2px; }
+  .semaforo { display: flex; align-items: center; gap: 18px; }
+  .luz { width: 74px; height: 74px; border-radius: 50%; display: grid; place-items: center; color: #fff;
+         font-size: 30px; font-weight: 700; flex: none; }
+  .estado { font-size: 20px; font-weight: 700; }
+  .barra { position: relative; height: 10px; border-radius: 5px; margin-top: 10px;
+           background: linear-gradient(90deg, var(--verde) 0 60%, var(--amarillo) 60% 80%, var(--rojo) 80% 100%); }
+  .marca { position: absolute; top: -5px; width: 3px; height: 20px; background: var(--ink); border-radius: 2px; }
+  #mapa { height: 430px; border-radius: 8px; }
+  .filtros { display: flex; gap: 6px; margin-bottom: 10px; flex-wrap: wrap; }
+  .filtros button, .tabs button { border: 1px solid var(--line); background: #fff; border-radius: 6px; padding: 5px 11px;
+           font-size: 12.5px; cursor: pointer; color: var(--ink2); }
+  .filtros button.on, .tabs button.on { background: #0f2747; color: #fff; border-color: #0f2747; }
+  .leyenda { display: flex; gap: 14px; font-size: 12px; color: var(--ink2); margin-top: 8px; flex-wrap: wrap; }
+  .punto { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 5px; vertical-align: -1px; }
+  canvas { max-height: 290px; }
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  th, td { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: left; }
+  th { color: var(--ink2); font-weight: 600; background: #fafaf7; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .calor td.c { text-align: center; font-variant-numeric: tabular-nums; cursor: default; }
+  .calc { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 10px 0; }
+  .calc label { font-size: 12px; color: var(--ink2); display: block; margin-bottom: 3px; }
+  .calc input, .calc select { width: 100%; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; font-size: 13px; }
+  .res { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .res div { background: #f3f6fb; border-radius: 8px; padding: 10px; }
+  .res b { display: block; font-size: 18px; margin-top: 3px; }
+  .res span { font-size: 12px; color: var(--ink2); }
+  .formula { font-family: Cambria, Georgia, serif; color: var(--ink2); font-size: 13px; margin-top: 8px; }
+  footer { text-align: center; color: var(--muted); font-size: 12px; padding: 18px; }
+  footer a { color: var(--azul); }
+  #cargando { padding: 40px; text-align: center; color: var(--ink2); }
+  @media (max-width: 900px) { .g4 { grid-template-columns: 1fr 1fr; } .g2 { grid-template-columns: 1fr; } }
+  @media (max-width: 520px) { .g4, .calc, .res { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Sismos en Panamá: tablero probabilístico</h1>
+  <p>Proyecto de Probabilidad Aplicada a TIC · UTP · Grupo 1SG-131 · Datos del EMSC (red sísmica del IGC-UP y redes vecinas), actualizados cada 4 horas</p>
+</header>
+
+<main>
+  <div id="cargando">Cargando datos sísmicos…</div>
+  <div id="app" style="display:none" class="grid">
+
+    <!-- KPIs -->
+    <section class="grid g4">
+      <div class="card kpi"><div class="label">Sismos registrados</div><div class="value" id="k-total">–</div><div class="note" id="k-rango"></div></div>
+      <div class="card kpi"><div class="label">Últimas 24 horas</div><div class="value" id="k-24h">–</div><div class="note" id="k-24h-nota"></div></div>
+      <div class="card kpi"><div class="label">Promedio últimos 7 días</div><div class="value" id="k-7d">–</div><div class="note" id="k-7d-nota"></div></div>
+      <div class="card kpi"><div class="label">Último sismo</div><div class="value" id="k-ult">–</div><div class="note" id="k-ult-nota"></div></div>
+    </section>
+
+    <!-- Semáforo -->
+    <section class="card">
+      <h2>Semáforo de actividad sísmica</h2>
+      <p class="sub">Compara los sismos del último día completo con la actividad normal (antes del terremoto del 9 de octubre de 2026), usando el teorema de Chebyshev.</p>
+      <div class="semaforo">
+        <div class="luz" id="luz">–</div>
+        <div style="flex:1">
+          <div class="estado" id="estado">–</div>
+          <div class="sub" id="estado-detalle" style="margin:4px 0 0"></div>
+          <div class="barra"><div class="marca" id="marca"></div></div>
+          <div class="leyenda">
+            <span><span class="punto" style="background:var(--verde)"></span>Normal: hasta μ + 2σ</span>
+            <span><span class="punto" style="background:var(--amarillo)"></span>Elevada: entre μ + 2σ y μ + 3σ</span>
+            <span><span class="punto" style="background:var(--rojo)"></span>Anómala: más de μ + 3σ</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Mapa + Poisson -->
+    <section class="grid g2">
+      <div class="card">
+        <h2>Mapa de epicentros</h2>
+        <p class="sub">El tamaño del círculo indica la magnitud. Haz clic en un sismo para ver sus datos.</p>
+        <div class="filtros" id="filtros-mapa">
+          <button data-d="7">Últimos 7 días</button><button data-d="30" class="on">Últimos 30 días</button>
+          <button data-d="0">Todo el periodo</button>
+        </div>
+        <div id="mapa"></div>
+        <div class="leyenda">
+          <span><span class="punto" style="background:var(--azul)"></span>Antes del terremoto</span>
+          <span><span class="punto" style="background:var(--naranja)"></span>Desde el terremoto</span>
+        </div>
+      </div>
+      <div class="card">
+        <h2>Sismos por día y umbral de Chebyshev</h2>
+        <p class="sub">Los días en naranja superan el umbral μ + 3σ y se consideran anómalos.</p>
+        <canvas id="g-diario"></canvas>
+        <h2 style="margin-top:18px">Distribución de Poisson: observado contra teórico</h2>
+        <p class="sub" id="poisson-sub"></p>
+        <canvas id="g-poisson"></canvas>
+      </div>
+    </section>
+
+    <!-- Contingencia + Normal -->
+    <section class="grid g2">
+      <div class="card">
+        <h2>Tabla de contingencia: región × magnitud</h2>
+        <p class="sub">El color indica P(categoría | región). Pasa el mouse sobre una celda para ver la probabilidad.</p>
+        <table class="calor" id="tabla-calor"></table>
+        <p class="sub" style="margin-top:10px" id="calor-nota"></p>
+      </div>
+      <div class="card">
+        <h2>Distribución de la magnitud y curva normal</h2>
+        <p class="sub" id="normal-sub"></p>
+        <canvas id="g-normal"></canvas>
+      </div>
+    </section>
+
+    <!-- Calculadora -->
+    <section class="card">
+      <h2>Calculadora de probabilidades</h2>
+      <p class="sub">Usa los parámetros calculados con los datos reales, o cámbialos para explorar.</p>
+      <div class="tabs filtros" id="tabs">
+        <button data-t="poisson" class="on">Poisson: sismos en un día</button>
+        <button data-t="binomial">Binomial: sismos fuertes en n sismos</button>
+      </div>
+      <div id="c-poisson">
+        <div class="calc">
+          <div><label>Tasa λ (sismos por día)</label>
+            <select id="p-lam-sel"><option value="normal">Actividad normal</option><option value="7d">Últimos 7 días</option><option value="custom">Personalizada</option></select></div>
+          <div><label>λ</label><input id="p-lam" type="number" step="0.01" min="0.01"></div>
+          <div><label>k (número de sismos)</label><input id="p-k" type="number" min="0" step="1" value="10"></div>
+        </div>
+        <div class="res"><div><span>P(X = k)</span><b id="p-eq">–</b></div><div><span>P(X ≤ k)</span><b id="p-le">–</b></div><div><span>P(X ≥ k)</span><b id="p-ge">–</b></div></div>
+        <div class="formula">P(X = k) = e<sup>−λ</sup> · λ<sup>k</sup> / k!</div>
+      </div>
+      <div id="c-binomial" style="display:none">
+        <div class="calc">
+          <div><label>n (sismos observados)</label><input id="b-n" type="number" min="1" max="500" step="1" value="20"></div>
+          <div><label>p = P(magnitud ≥ 4.0)</label><input id="b-p" type="number" step="0.001" min="0" max="1"></div>
+          <div><label>x (sismos fuertes)</label><input id="b-x" type="number" min="0" step="1" value="3"></div>
+        </div>
+        <div class="res"><div><span>P(X = x)</span><b id="b-eq">–</b></div><div><span>P(X ≤ x)</span><b id="b-le">–</b></div><div><span>P(X ≥ x)</span><b id="b-ge">–</b></div></div>
+        <div class="formula">P(X = x) = C(n, x) · p<sup>x</sup> · (1 − p)<sup>n − x</sup></div>
+      </div>
+    </section>
+
+    <!-- Últimos sismos -->
+    <section class="card">
+      <h2>Últimos sismos registrados</h2>
+      <p class="sub">Hora local de Panamá (UTC−5).</p>
+      <div style="overflow-x:auto"><table id="tabla-ultimos"></table></div>
+    </section>
+  </div>
+</main>
+
+<footer>
+  Fuente: <a href="https://www.seismicportal.eu" target="_blank" rel="noopener">EMSC</a> · Recolección automática con GitHub Actions ·
+  <a href="https://github.com/Margelinho/sismos-panama" target="_blank" rel="noopener">Repositorio del proyecto</a><br>
+  Este tablero es un proyecto académico y no sustituye la información oficial del Instituto de Geociencias ni de SINAPROC.
+</footer>
+
+<script>
+const CSV_URL = 'https://raw.githubusercontent.com/Margelinho/sismos-panama/main/data/sismos.csv';
+const TERREMOTO = '2026-10-09';
+const AZUL = '#2a78d6', NARANJA = '#eb6834', GRID = '#e1e0d9', MUTED = '#898781';
+const CATS = ['Menor (<3.0)', 'Leve (3.0-3.9)', 'Ligero (4.0-4.9)', 'Moderado o mayor (>=5.0)'];
+const CATS_CORTO = ['< 3.0', '3.0–3.9', '4.0–4.9', '≥ 5.0'];
+
+Chart.defaults.font.family = '"Segoe UI", Arial, sans-serif';
+Chart.defaults.font.size = 11;
+Chart.defaults.color = MUTED;
+
+// ---------- utilidades ----------
+const fmt = (x, d = 0) => Number(x).toLocaleString('es-PA', { minimumFractionDigits: d, maximumFractionDigits: d });
+const pct = x => (x * 100).toFixed(1) + '%';
+const prob = x => x < 0.0001 ? (x === 0 ? '0' : x.toExponential(2)) : x.toFixed(4);
+function lgamma(n) { let s = 0; for (let i = 2; i <= n; i++) s += Math.log(i); return s; }
+function poisson(k, l) { return Math.exp(-l + k * Math.log(l) - lgamma(k)); }
+function comb(n, k) { return Math.exp(lgamma(n) - lgamma(k) - lgamma(n - k)); }
+function binom(x, n, p) { return comb(n, x) * Math.pow(p, x) * Math.pow(1 - p, n - x); }
+function media(a) { return a.reduce((s, v) => s + v, 0) / a.length; }
+function desv(a) { const m = media(a); return Math.sqrt(a.reduce((s, v) => s + (v - m) ** 2, 0) / (a.length - 1)); }
+function diaISO(d) { return d.toISOString().slice(0, 10); }
+
+// ---------- carga ----------
+Papa.parse(CSV_URL + '?t=' + Date.now(), {
+  download: true, header: true, skipEmptyLines: true,
+  complete: r => iniciar(r.data.filter(f => f.event_id)),
+  error: () => { document.getElementById('cargando').textContent = 'No se pudieron cargar los datos. Intenta recargar la página.'; },
+});
+
+function iniciar(datos) {
+  datos.forEach(s => {
+    s.mag = +s.magnitud; s.prof = +s.profundidad_km; s.lat = +s.latitud; s.lon = +s.longitud;
+    s.utc = new Date(s.fecha_hora_utc.replace(' ', 'T') + 'Z');
+    s.antes = s.fecha_local < TERREMOTO;
+  });
+  datos.sort((a, b) => a.utc - b.utc);
+
+  // Conteo diario con días en cero
+  const conteo = {};
+  datos.forEach(s => conteo[s.fecha_local] = (conteo[s.fecha_local] || 0) + 1);
+  const dias = [];
+  for (let d = new Date(datos[0].fecha_local + 'T00:00:00Z'); diaISO(d) <= datos[datos.length - 1].fecha_local; d.setUTCDate(d.getUTCDate() + 1)) {
+    const k = diaISO(d); dias.push({ fecha: k, n: conteo[k] || 0 });
+  }
+  const base = dias.filter(d => d.fecha < TERREMOTO).map(d => d.n);
+  const mu = media(base), sd = desv(base);
+  const u2 = mu + 2 * sd, u3 = mu + 3 * sd;
+  const completos = dias.slice(0, -1);                  // el día de hoy aún no termina
+  const ult7 = media(completos.slice(-7).map(d => d.n));
+  const ahora = new Date();
+  const ult24 = datos.filter(s => ahora - s.utc <= 24 * 3600 * 1000).length;
+  const pFuerte = datos.filter(s => s.mag >= 4).length / datos.length;
+
+  document.getElementById('cargando').style.display = 'none';
+  document.getElementById('app').style.display = 'grid';
+
+  // ---------- KPIs ----------
+  const u = datos[datos.length - 1];
+  document.getElementById('k-total').textContent = fmt(datos.length);
+  document.getElementById('k-rango').textContent = `Desde el ${datos[0].fecha_local} · ${fmt(dias.length)} días`;
+  document.getElementById('k-24h').textContent = fmt(ult24);
+  document.getElementById('k-24h-nota').textContent = `Lo normal es ${fmt(mu, 1)} por día`;
+  document.getElementById('k-7d').textContent = fmt(ult7, 1);
+  document.getElementById('k-7d-nota').textContent = `sismos por día (λ normal = ${fmt(mu, 2)})`;
+  document.getElementById('k-ult').textContent = 'M ' + u.mag.toFixed(1);
+  document.getElementById('k-ult-nota').textContent = `${u.fecha_local} ${u.hora_local.slice(0, 5)} · ${u.region}`;
+
+  // ---------- semáforo ----------
+  const ayer = completos[completos.length - 1];          // último día completo (hora local)
+  const nDia = ayer.n;
+  let color, estado, simbolo;
+  if (nDia <= u2) { color = 'var(--verde)'; estado = 'Actividad normal'; simbolo = '✓'; }
+  else if (nDia <= u3) { color = 'var(--amarillo)'; estado = 'Actividad elevada'; simbolo = '!'; }
+  else { color = 'var(--rojo)'; estado = 'Actividad anómala'; simbolo = '!!'; }
+  const luz = document.getElementById('luz');
+  luz.style.background = color; luz.textContent = simbolo;
+  document.getElementById('estado').textContent = `${estado}: ${nDia} ${nDia === 1 ? 'sismo' : 'sismos'} el ${ayer.fecha}`;
+  document.getElementById('estado-detalle').textContent =
+    `Actividad normal: μ = ${mu.toFixed(2)} sismos/día, σ = ${sd.toFixed(2)}. Umbrales: μ + 2σ = ${u2.toFixed(1)} y μ + 3σ = ${u3.toFixed(1)}. ` +
+    `Por Chebyshev, como máximo el 11.1% de los días normales podría superar μ + 3σ.`;
+  const escala = u3 / 0.8;                               // μ + 3σ cae en el 80% de la barra
+  document.getElementById('marca').style.left = Math.min(99, nDia / escala * 100) + '%';
+
+  // ---------- mapa ----------
+  const mapa = L.map('mapa', { scrollWheelZoom: false }).setView([8.1, -80.5], 7);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 12, attribution: '&copy; OpenStreetMap',
+  }).addTo(mapa);
+  const capa = L.layerGroup().addTo(mapa);
+  function dibujar(diasAtras) {
+    capa.clearLayers();
+    const desde = diasAtras ? new Date(ahora - diasAtras * 864e5) : null;
+    datos.filter(s => !desde || s.utc >= desde).forEach(s => {
+      L.circleMarker([s.lat, s.lon], {
+        radius: Math.max(2.5, (s.mag - 2) * 2.6), color: '#fff', weight: 0.6,
+        fillColor: s.antes ? AZUL : NARANJA, fillOpacity: 0.6,
+      }).bindPopup(`<b>Magnitud ${s.mag.toFixed(1)}</b><br>${s.fecha_local} ${s.hora_local.slice(0, 5)} (hora local)<br>` +
+        `Profundidad: ${s.prof} km<br>Región: ${s.region}<br>${s.lugar} · red ${s.autor}`).addTo(capa);
+    });
+  }
+  dibujar(30);
+  document.querySelectorAll('#filtros-mapa button').forEach(b => b.onclick = () => {
+    document.querySelectorAll('#filtros-mapa button').forEach(x => x.classList.remove('on'));
+    b.classList.add('on'); dibujar(+b.dataset.d);
+  });
+
+  // ---------- sismos por día ----------
+  new Chart(document.getElementById('g-diario'), {
+    type: 'bar',
+    data: { labels: dias.map(d => d.fecha), datasets: [
+      { data: dias.map(d => d.n), backgroundColor: dias.map(d => d.n > u3 ? NARANJA : AZUL), barPercentage: 1, categoryPercentage: 1 },
+      { type: 'line', data: dias.map(() => u3), borderColor: '#52514e', borderWidth: 1.2, borderDash: [5, 4], pointRadius: 0, label: 'Umbral μ + 3σ' },
+    ] },
+    options: { animation: false, plugins: { legend: { display: false },
+      tooltip: { callbacks: { title: i => i[0].label, label: i => i.datasetIndex === 0 ? `${i.raw} sismos` : `Umbral: ${u3.toFixed(1)}` } } },
+      scales: { x: { ticks: { maxTicksLimit: 8, maxRotation: 0 }, grid: { display: false } },
+                y: { grid: { color: GRID }, title: { display: true, text: 'Sismos por día' } } } },
+  });
+
+  // ---------- Poisson ----------
+  const obs = Array(13).fill(0);
+  base.forEach(n => obs[Math.min(n, 12)]++);
+  let acum = 0;
+  const esp = obs.map((_, k) => { if (k < 12) { const p = poisson(k, mu); acum += p; return p * base.length; } return (1 - acum) * base.length; });
+  document.getElementById('poisson-sub').textContent = `Antes del terremoto: ${base.length} días, λ = ${mu.toFixed(2)} sismos por día.`;
+  new Chart(document.getElementById('g-poisson'), {
+    type: 'bar',
+    data: { labels: obs.map((_, k) => k < 12 ? String(k) : '12+'), datasets: [
+      { label: 'Días observados', data: obs, backgroundColor: AZUL },
+      { label: 'Días esperados (Poisson)', data: esp.map(v => +v.toFixed(1)), backgroundColor: NARANJA },
+    ] },
+    options: { animation: false, plugins: { legend: { position: 'top', align: 'end', labels: { boxWidth: 12 } } },
+      scales: { x: { title: { display: true, text: 'Sismos en un día (k)' }, grid: { display: false } },
+                y: { grid: { color: GRID }, title: { display: true, text: 'Número de días' } } } },
+  });
+
+  // ---------- contingencia ----------
+  const regs = [...new Set(datos.map(s => s.region))].sort((a, b) =>
+    datos.filter(s => s.region === b).length - datos.filter(s => s.region === a).length);
+  let html = '<tr><th>Región</th>' + CATS_CORTO.map(c => `<th class="num">${c}</th>`).join('') + '<th class="num">Total</th></tr>';
+  regs.forEach(r => {
+    const g = datos.filter(s => s.region === r);
+    html += `<tr><td>${r}</td>` + CATS.map(c => {
+      const n = g.filter(s => s.categoria === c).length, p = n / g.length;
+      return `<td class="c" style="background:rgba(42,120,214,${(0.08 + p * 0.85).toFixed(2)});color:${p > 0.5 ? '#fff' : 'inherit'}"
+                title="P(${c} | ${r}) = ${p.toFixed(4)}">${n}</td>`;
+    }).join('') + `<td class="num"><b>${g.length}</b></td></tr>`;
+  });
+  html += '<tr><th>Total</th>' + CATS.map(c => `<th class="num">${datos.filter(s => s.categoria === c).length}</th>`).join('') +
+          `<th class="num">${datos.length}</th></tr>`;
+  document.getElementById('tabla-calor').innerHTML = html;
+  const az = datos.filter(s => s.region === 'Azuero-Soná');
+  if (az.length) {
+    const pAz = az.filter(s => s.mag >= 4).length / az.length;
+    document.getElementById('calor-nota').textContent =
+      `Ejemplo: P(magnitud ≥ 4.0 | Azuero-Soná) = ${pAz.toFixed(4)}, frente a P(magnitud ≥ 4.0) = ${pFuerte.toFixed(4)} en todo el país.`;
+  }
+
+  // ---------- normal ----------
+  const mags = datos.map(s => s.mag), m = media(mags), s = desv(mags);
+  const bins = [], ancho = 0.2;
+  for (let x = 2.4; x < 7.8; x += ancho) bins.push(+x.toFixed(1));
+  const hist = bins.map(b => mags.filter(v => v >= b && v < b + ancho).length / (mags.length * ancho));
+  const curva = bins.map(b => { const x = b + ancho / 2; return Math.exp(-(((x - m) / s) ** 2) / 2) / (s * Math.sqrt(2 * Math.PI)); });
+  document.getElementById('normal-sub').textContent = `μ = ${m.toFixed(2)}, σ = ${s.toFixed(2)}, n = ${fmt(mags.length)} sismos.`;
+  new Chart(document.getElementById('g-normal'), {
+    data: { labels: bins.map(b => b.toFixed(1)), datasets: [
+      { type: 'bar', label: 'Datos observados', data: hist, backgroundColor: AZUL, barPercentage: 1, categoryPercentage: 0.95 },
+      { type: 'line', label: 'Curva normal', data: curva, borderColor: NARANJA, borderWidth: 2, pointRadius: 0, tension: 0.35 },
+    ] },
+    options: { animation: false, plugins: { legend: { position: 'top', align: 'end', labels: { boxWidth: 12 } },
+      tooltip: { callbacks: { label: i => `${i.dataset.label}: ${i.raw.toFixed(3)}` } } },
+      scales: { x: { title: { display: true, text: 'Magnitud' }, ticks: { maxTicksLimit: 10 }, grid: { display: false } },
+                y: { grid: { color: GRID }, title: { display: true, text: 'Densidad' } } } },
+  });
+
+  // ---------- calculadora ----------
+  const $ = id => document.getElementById(id);
+  $('p-lam').value = mu.toFixed(2); $('b-p').value = pFuerte.toFixed(3);
+  function calcPoisson() {
+    const l = +$('p-lam').value, k = Math.max(0, Math.round(+$('p-k').value));
+    if (!(l > 0)) return;
+    let le = 0; for (let i = 0; i <= k; i++) le += poisson(i, l);
+    const eq = poisson(k, l);
+    $('p-eq').textContent = prob(eq); $('p-le').textContent = prob(Math.min(1, le)); $('p-ge').textContent = prob(Math.max(0, 1 - le + eq));
+  }
+  function calcBinom() {
+    const n = Math.round(+$('b-n').value), p = +$('b-p').value, x = Math.min(n, Math.max(0, Math.round(+$('b-x').value)));
+    if (!(n > 0) || p < 0 || p > 1) return;
+    let le = 0; for (let i = 0; i <= x; i++) le += binom(i, n, p);
+    const eq = binom(x, n, p);
+    $('b-eq').textContent = prob(eq); $('b-le').textContent = prob(Math.min(1, le)); $('b-ge').textContent = prob(Math.max(0, 1 - le + eq));
+  }
+  $('p-lam-sel').onchange = e => {
+    if (e.target.value === 'normal') $('p-lam').value = mu.toFixed(2);
+    if (e.target.value === '7d') $('p-lam').value = ult7.toFixed(2);
+    calcPoisson();
+  };
+  $('p-lam').oninput = () => { $('p-lam-sel').value = 'custom'; calcPoisson(); };
+  $('p-k').oninput = calcPoisson;
+  ['b-n', 'b-p', 'b-x'].forEach(id => $(id).oninput = calcBinom);
+  calcPoisson(); calcBinom();
+  document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => {
+    document.querySelectorAll('#tabs button').forEach(x => x.classList.remove('on'));
+    b.classList.add('on');
+    $('c-poisson').style.display = b.dataset.t === 'poisson' ? '' : 'none';
+    $('c-binomial').style.display = b.dataset.t === 'binomial' ? '' : 'none';
+  });
+
+  // ---------- últimos sismos ----------
+  let t = '<tr><th>Fecha</th><th>Hora</th><th class="num">Magnitud</th><th class="num">Prof. (km)</th><th>Región</th><th>Lugar</th><th>Red</th></tr>';
+  datos.slice(-15).reverse().forEach(s => {
+    t += `<tr><td>${s.fecha_local}</td><td>${s.hora_local.slice(0, 5)}</td><td class="num"><b>${s.mag.toFixed(1)}</b></td>` +
+         `<td class="num">${s.prof}</td><td>${s.region}</td><td>${s.lugar}</td><td>${s.autor}</td></tr>`;
+  });
+  $('tabla-ultimos').innerHTML = t;
+}
+</script>
+</body>
+</html>
